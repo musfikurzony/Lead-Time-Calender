@@ -1,0 +1,682 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Garment Lead Time Calculator — Holiday Ranges Version</title>
+<style>
+  :root{
+    --bg:#07102a; --panel:#0e1a3a; --accent:#ff9f1c; --muted:#9fb6e0; --good:#1e7a6c;
+  }
+  body{
+    background:linear-gradient(180deg,var(--bg),#041026 120%);
+    color:#eaf2ff;font-family:Inter,Arial,Helvetica,sans-serif;
+    margin:0;padding:18px;
+  }
+  h1{margin:0 0 10px;font-size:20px;color:#fff}
+  .topbar{display:flex;gap:10px;align-items:center;margin-bottom:12px}
+  button{
+    background:var(--panel);border:1px solid rgba(255,255,255,0.06);
+    color:#fff;padding:8px 10px;border-radius:6px;cursor:pointer;
+  }
+  .container{display:grid;grid-template-columns:1fr 420px;gap:14px}
+  .card{
+    background:linear-gradient(180deg,var(--panel),#0b1d3a);
+    padding:12px;border-radius:8px;border:1px solid rgba(255,255,255,0.03)
+  }
+  label{display:block;margin:6px 0;font-size:13px;color:var(--muted)}
+  input[type=date], select, input[type=text]{
+    padding:6px;border-radius:6px;border:1px solid rgba(255,255,255,0.18);
+    background:#020617;color:#e5e7eb;font-size:13px;
+  }
+  /* improve calendar icon visibility in dark theme */
+  input[type=date]::-webkit-calendar-picker-indicator{
+    filter:invert(1);
+    cursor:pointer;
+  }
+  input[type=date]::-moz-focus-inner{border:0}
+  input[type=date]{position:relative}
+
+  select option{background:#020617;color:#e5e7eb}
+  table{width:100%;border-collapse:collapse;margin-top:10px}
+  th,td{
+    padding:8px;border:1px solid rgba(255,255,255,0.04);
+    font-size:13px;text-align:center;
+  }
+  th{background:rgba(255,255,255,0.03)}
+  .holiday{background:linear-gradient(90deg,#ffedd5,#ffd6a5);color:#2b1600;font-weight:700}
+  .normal{background:transparent}
+  .side-by-side{display:flex;gap:8px}
+  .small{font-size:12px;color:var(--muted)}
+  .row{display:flex;gap:8px;align-items:center}
+  .muted{color:var(--muted);font-size:12px}
+  .remarks{font-size:12px;text-align:left;color:#ffd}
+  .badge{background:rgba(255,255,255,0.04);padding:6px;border-radius:6px;font-size:12px}
+  .holiday-BD{background:#ffd6d6;color:#6b120d;padding:2px 4px;border-radius:4px}
+  .holiday-CN{background:#e0f0ff;color:#062e56;padding:2px 4px;border-radius:4px}
+  #holRangesList button{padding:4px 6px;font-size:11px}
+  #holRangesList .row{justify-content:space-between}
+  @media (max-width:980px){.container{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+  <h1>Garment Lead Time Calculator — Holiday Ranges Version</h1>
+  <div class="topbar">
+    <button id="loadDefaultsBtn">Load Default 2026</button>
+    <div class="badge small">Stored locally in your browser (localStorage)</div>
+    <div style="margin-left:auto" class="small">
+      Date format:
+      <select id="dateFormat" style="margin-left:6px"></select>
+    </div>
+  </div>
+
+  <div class="container">
+    <!-- LEFT: Main Interaction & Charts -->
+    <div>
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <div>
+            <div class="small">Quick Inputs</div>
+            <div style="display:flex;gap:8px;margin-top:6px;align-items:flex-end;flex-wrap:wrap">
+              <div>
+                <label class="small">Scenario A Date</label>
+                <input type="date" id="scenarioAdate">
+                <select id="scenarioAtype" style="margin-top:4px">
+                  <option value="forward">Order Due → Forward</option>
+                  <option value="backward">CDD → Backward</option>
+                </select>
+              </div>
+              <div>
+                <label class="small">Scenario B Date</label>
+                <input type="date" id="scenarioBdate">
+                <select id="scenarioBtype" style="margin-top:4px">
+                  <option value="forward">Order Due → Forward</option>
+                  <option value="backward">CDD → Backward</option>
+                </select>
+              </div>
+              <div>
+                <button id="compareBtn">Compare</button>
+              </div>
+            </div>
+          </div>
+          <div class="small">
+            Seasons snapshot (2026)
+            <div class="small muted">Click refresh to rebuild seasonal overview</div>
+          </div>
+        </div>
+
+        <div style="margin-top:12px">
+          <table id="comparisonTable">
+            <thead><tr><th>Stage</th><th>Scenario A</th><th>Scenario B</th></tr></thead>
+            <tbody>
+              <tr><td>Order Due</td><td id="A_order">-</td><td id="B_order">-</td></tr>
+              <tr><td>Fabric ETD</td><td id="A_fabricETD">-</td><td id="B_fabricETD">-</td></tr>
+              <tr><td>Fabric In-house</td><td id="A_inhouse">-</td><td id="B_inhouse">-</td></tr>
+              <tr><td>Garments ETD (Ex-BD)</td><td id="A_garmentsETD">-</td><td id="B_garmentsETD">-</td></tr>
+              <tr><td>ETA USA</td><td id="A_eta">-</td><td id="B_eta">-</td></tr>
+              <tr><td>CDD</td><td id="A_cdd">-</td><td id="B_cdd">-</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div style="margin-top:10px">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <div class="small">Seasonal Critical Path Overview</div>
+            <div><button id="refreshSeasons">Refresh Seasons Overview</button></div>
+          </div>
+          <div style="max-height:300px;overflow:auto;margin-top:8px">
+            <table id="seasonsTable">
+              <thead>
+                <tr>
+                  <th>Season</th><th>CDD</th><th>ETA</th><th>Ex-BD ETD</th>
+                  <th>Fabric In-house</th><th>Fabric ETD</th><th>Order Due</th><th>Remarks</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+
+      </div>
+
+      <div style="margin-top:12px" class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <div class="small">Detailed Critical Path (selected scenario)</div>
+          <div><button id="clearBtn">Clear</button></div>
+        </div>
+        <div id="detailedArea" style="margin-top:12px"></div>
+      </div>
+    </div>
+
+    <!-- RIGHT: Settings & Holidays -->
+    <div>
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <div>
+            <strong>Holidays (editable)</strong>
+            <div class="small muted">Set ranges by country (BD / CN)</div>
+          </div>
+          <div><button id="reloadDefaultsBtn">Reload Defaults</button></div>
+        </div>
+
+        <div style="margin-top:8px">
+          <!-- Holiday range editor -->
+          <div class="row">
+            <span class="small">Add / edit holiday range</span>
+          </div>
+          <div class="row" style="margin-top:4px;flex-wrap:wrap">
+            <input type="text" id="holidayName" placeholder="Holiday name (e.g. CNY)" style="flex:1;min-width:120px">
+            <select id="holidayCountry" style="width:130px">
+              <option value="BD">Bangladesh (BD)</option>
+              <option value="CN">China (CN)</option>
+            </select>
+            <input type="date" id="holidayFrom" style="width:135px">
+            <input type="date" id="holidayTo" style="width:135px">
+            <button id="addRangeBtn">Add / Update</button>
+          </div>
+
+          <div style="margin-top:10px" class="small"><strong>Holiday ranges summary</strong></div>
+          <div id="holRangesList" class="small" style="margin-top:4px"></div>
+
+          <div style="margin-top:10px" class="small"><strong>All holiday dates (for checking)</strong></div>
+          <div id="holList" style="margin-top:4px;max-height:160px;overflow:auto"></div>
+        </div>
+      </div>
+
+      <div class="card" style="margin-top:12px">
+        <div><strong>Seasonal CDDs (editable)</strong><div class="small muted">Click Save after editing</div></div>
+        <div id="seasonInputs" style="margin-top:8px"></div>
+        <div style="margin-top:8px"><button id="saveSeasons">Save Seasons</button></div>
+      </div>
+
+      <div class="card" style="margin-top:12px">
+        <div><strong>Notes & Legend</strong></div>
+        <div class="small muted" style="margin-top:6px">
+          • ETD (Ex-BD) enforced to Sunday when possible (previous Sunday).<br>
+          • BD customs work Sun–Thu. If in-house falls on Fri/Sat or BD holiday, it is postponed to next working day.<br>
+          • China holidays pause fabric production; BD Eid pauses garments production & customs.<br>
+          • Remarks / Holiday impact show type (CNY / Golden October / 1st Eid / 2nd Eid) and how many days were added.
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div style="margin-top:16px;text-align:center;font-size:11px;color:#9fb6e0;opacity:0.85">
+    Calculator developed by <strong>Musfikur Rahman – Perry Ellis Bangladesh</strong> | Copyright © 2025.
+  </div>
+
+<script>
+// -------------------- Data structures --------------------
+let holidays = []; // {date:'YYYY-MM-DD', zone:'BD'|'CN', name?:string}
+let holidayRanges = []; // {name, zone, from, to}
+let seasons = {
+  "SPRING-Q1":"2026-01-05","SPRING-Q2":"2026-02-05","SPRING-Q3":"2026-03-05",
+  "SUMMER-Q1":"2026-04-05","SUMMER-Q2":"2026-05-05","SUMMER-Q3":"2026-06-05",
+  "FALL-Q1":"2026-07-05","FALL-Q2":"2026-08-05","FALL-Q3":"2026-09-05",
+  "HOLIDAY-Q1":"2026-10-05","HOLIDAY-Q2":"2026-11-05"
+};
+
+function pad(n){return n<10? '0'+n:''+n}
+function toISO(d){return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());}
+function parseISO(s){const parts=s.split('-');return new Date(parts[0],parts[1]-1,parts[2]);}
+function addDays(d,n){const x=new Date(d);x.setDate(x.getDate()+n);return x}
+function subDays(d,n){return addDays(d,-n)}
+function rangeDates(a,b){
+  const s=new Date(a), e=new Date(b); const arr=[];
+  for(let x=new Date(s); x<=e; x.setDate(x.getDate()+1)) arr.push(toISO(new Date(x)));
+  return arr;
+}
+
+// -------------------- Defaults --------------------
+function loadDefaultRanges(){
+  holidayRanges = [
+    {name:'1st Eid', zone:'BD', from:'2026-03-18', to:'2026-03-29'},
+    {name:'2nd Eid', zone:'BD', from:'2026-05-23', to:'2026-05-31'},
+    {name:'CNY', zone:'CN', from:'2026-01-01', to:'2026-01-08'},
+    {name:'Golden Oct', zone:'CN', from:'2026-10-01', to:'2026-10-07'}
+  ];
+}
+
+function rebuildHolidaysFromRanges(){
+  holidays = [];
+  holidayRanges.forEach(r=>{
+    rangeDates(r.from,r.to).forEach(d=>{
+      if(!holidays.some(h=>h.date===d && h.zone===r.zone)){
+        holidays.push({date:d,zone:r.zone,name:r.name});
+      }
+    });
+  });
+}
+
+// -------------------- Date format handling --------------------
+const dateFormats = ['MM/DD/YYYY','DD/MM/YYYY','DD-MMM-YYYY'];
+const dateFormatSel = document.getElementById('dateFormat');
+dateFormats.forEach(f=>{
+  const o=document.createElement('option');o.value=f;o.textContent=f;dateFormatSel.appendChild(o);
+});
+if(!localStorage.getItem('lt_dateFormat')) dateFormatSel.value='MM/DD/YYYY';
+
+function formatForUser(d){
+  if(!d) return '-';
+  const dt = (typeof d === 'string')? parseISO(d): new Date(d);
+  const dd = pad(dt.getDate()), mm = pad(dt.getMonth()+1), yyyy = dt.getFullYear();
+  const mmm = dt.toLocaleString('en-US',{month:'short'});
+  const fmt = dateFormatSel.value || localStorage.getItem('lt_dateFormat') || 'MM/DD/YYYY';
+  if(fmt==='MM/DD/YYYY') return `${mm}/${dd}/${yyyy}`;
+  if(fmt==='DD/MM/YYYY') return `${dd}/${mm}/${yyyy}`;
+  return `${dd}-${mmm}-${yyyy}`;
+}
+
+// -------------------- Holiday helpers --------------------
+function listHolidaysInRange(aISO,bISO){
+  const a=parseISO(aISO), b=parseISO(bISO);
+  const out=[]; holidays.forEach(h=>{
+    const hd=parseISO(h.date); if(hd>=a && hd<=b) out.push(h);
+  });
+  return out;
+}
+function isHolidayISO(dateISO,zone){
+  return holidays.some(h=>h.date===dateISO && (!zone || h.zone===zone));
+}
+
+function summarizeHolidayTypesInRange(aISO,bISO){
+  const summary = { 'CNY':0,'Golden Oct':0,'1st Eid':0,'2nd Eid':0,'Other BD':0,'Other CN':0 };
+  const list = listHolidaysInRange(aISO,bISO);
+  list.forEach(h=>{
+    const name = h.name || '';
+    if(name === 'CNY') summary['CNY']++;
+    else if(name === 'Golden Oct') summary['Golden Oct']++;
+    else if(name === '1st Eid') summary['1st Eid']++;
+    else if(name === '2nd Eid') summary['2nd Eid']++;
+    else if(h.zone === 'BD') summary['Other BD']++;
+    else if(h.zone === 'CN') summary['Other CN']++;
+  });
+  return summary;
+}
+
+function buildHolidaySummaryText(summary){
+  const parts=[];
+  ['CNY','Golden Oct','1st Eid','2nd Eid'].forEach(k=>{
+    if(summary[k] && summary[k]>0) parts.push(`${k} (+${summary[k]} days)`);
+  });
+  if(summary['Other BD']) parts.push(`Other BD (+${summary['Other BD']} days)`);
+  if(summary['Other CN']) parts.push(`Other CN (+${summary['Other CN']} days)`);
+  return parts.length? parts.join(' | '):'-';
+}
+
+// -------------------- UI: Holidays --------------------
+const holRangesListDiv = document.getElementById('holRangesList');
+const holListDiv = document.getElementById('holList');
+
+function renderHolidayRanges(){
+  holRangesListDiv.innerHTML='';
+  if(holidayRanges.length===0){
+    holRangesListDiv.innerHTML='<div class="small muted">No holiday ranges set.</div>';
+    return;
+  }
+  holidayRanges.forEach((r,idx)=>{
+    const row=document.createElement('div');
+    row.className='row';
+    row.style.marginBottom='4px';
+    row.style.justifyContent='space-between';
+    const left=document.createElement('div');
+    left.innerHTML = `<span>${r.zone} – ${r.name}:</span> <span>${r.from} → ${r.to}</span>`;
+    const right=document.createElement('div');
+    const editBtn=document.createElement('button');
+    editBtn.textContent='Edit';
+    editBtn.onclick=()=>{
+      document.getElementById('holidayName').value=r.name;
+      document.getElementById('holidayCountry').value=r.zone;
+      document.getElementById('holidayFrom').value=r.from;
+      document.getElementById('holidayTo').value=r.to;
+    };
+    const remBtn=document.createElement('button');
+    remBtn.textContent='Remove';
+    remBtn.onclick=()=>{
+      if(confirm('Remove this holiday range?')){
+        holidayRanges.splice(idx,1);
+        rebuildHolidaysFromRanges();
+        saveAll();
+        renderHolidayRanges();
+        renderHolidayDates();
+        buildSeasonsOverview();
+      }
+    };
+    right.appendChild(editBtn);
+    right.appendChild(remBtn);
+    row.appendChild(left);row.appendChild(right);
+    holRangesListDiv.appendChild(row);
+  });
+}
+
+function renderHolidayDates(){
+  holListDiv.innerHTML='';
+  if(holidays.length===0){
+    holListDiv.innerHTML='<div class="small muted">No holiday dates.</div>';
+    return;
+  }
+  const sorted=[...holidays].sort((a,b)=>a.date.localeCompare(b.date));
+  sorted.forEach(h=>{
+    const row=document.createElement('div');
+    row.className='row';
+    row.style.justifyContent='space-between';
+    row.style.marginBottom='3px';
+    const left=document.createElement('div');
+    left.innerHTML=`<span class="small">${h.date}</span> ${
+      h.zone==='BD'
+        ? '<span class="holiday-BD">BD</span>'
+        : '<span class="holiday-CN">CN</span>'
+    } <span class="small muted">${h.name||''}</span>`;
+    row.appendChild(left);
+    holListDiv.appendChild(row);
+  });
+}
+
+// -------------------- Lead time logic --------------------
+function adjustToPrevSunday(d){
+  const x=new Date(d); const wd=x.getDay();
+  if(wd===0) return x;
+  x.setDate(x.getDate()-wd); return x;
+}
+function adjustInhouseBD(d){
+  const x=new Date(d);
+  while(x.getDay()===5 || x.getDay()===6 || isHolidayISO(toISO(x),'BD')){
+    x.setDate(x.getDate()+1);
+  }
+  return x;
+}
+
+function computeScenario(inputISO,type){
+  const result={stages:{},remarks:[],notes:{}};
+  if(type==='forward'){
+    const orderDue=parseISO(inputISO);
+    let fabricETD=addDays(orderDue,60);
+    const cnSummary = summarizeHolidayTypesInRange(toISO(addDays(orderDue,1)), toISO(fabricETD));
+    const cnDays = cnSummary.CNY + cnSummary['Golden Oct'] + cnSummary['Other CN'];
+    if(cnDays>0){
+      fabricETD = addDays(fabricETD, cnDays);
+      result.remarks.push(`China: ${buildHolidaySummaryText(cnSummary)}`);
+    }
+    let fabricInhouse = addDays(fabricETD,30);
+    fabricInhouse = adjustInhouseBD(fabricInhouse);
+
+    let garmentsETD = addDays(fabricInhouse,45);
+    const bdSummary = summarizeHolidayTypesInRange(toISO(addDays(fabricInhouse,1)), toISO(garmentsETD));
+    const bdDays = bdSummary['1st Eid'] + bdSummary['2nd Eid'] + bdSummary['Other BD'];
+    if(bdDays>0){
+      garmentsETD = addDays(garmentsETD, bdDays);
+      result.remarks.push(`BD: ${buildHolidaySummaryText(bdSummary)}`);
+    }
+    garmentsETD = adjustToPrevSunday(garmentsETD);
+
+    const etaUSA = addDays(garmentsETD,60);
+    const cdd = addDays(etaUSA,14);
+
+    result.stages.orderDue = orderDue;
+    result.stages.fabricETD = fabricETD;
+    result.stages.fabricInhouse = fabricInhouse;
+    result.stages.garmentsETD = garmentsETD;
+    result.stages.etaUSA = etaUSA;
+    result.stages.cdd = cdd;
+
+    result.notes.fabricProduction = cnSummary;
+    result.notes.seaTransit = { }; // no impact by design
+    result.notes.garmentsProd = bdSummary;
+    return result;
+  } else {
+    const cdd=parseISO(inputISO);
+    const etaUSA=subDays(cdd,14);
+    let garmentsETD=subDays(etaUSA,60);
+    garmentsETD=adjustToPrevSunday(garmentsETD);
+
+    let fabricInhouse=subDays(garmentsETD,45);
+    while(fabricInhouse.getDay()===5 || fabricInhouse.getDay()===6 || isHolidayISO(toISO(fabricInhouse),'BD')){
+      fabricInhouse=subDays(fabricInhouse,1);
+    }
+
+    let fabricETD=subDays(fabricInhouse,30);
+    let orderDue=subDays(fabricETD,60);
+
+    const cnSummary = summarizeHolidayTypesInRange(toISO(addDays(orderDue,1)), toISO(fabricETD));
+    const cnDays = cnSummary.CNY + cnSummary['Golden Oct'] + cnSummary['Other CN'];
+    if(cnDays>0) orderDue=subDays(orderDue,cnDays);
+
+    while(orderDue.getDay()===0 || orderDue.getDay()===6 || isHolidayISO(toISO(orderDue))){
+      orderDue=subDays(orderDue,1);
+    }
+
+    result.stages.orderDue=orderDue;
+    result.stages.fabricETD=fabricETD;
+    result.stages.fabricInhouse=fabricInhouse;
+    result.stages.garmentsETD=garmentsETD;
+    result.stages.etaUSA=etaUSA;
+    result.stages.cdd=cdd;
+
+    const bdSummary = summarizeHolidayTypesInRange(toISO(addDays(fabricInhouse,1)), toISO(garmentsETD));
+    result.notes.fabricProduction = cnSummary;
+    result.notes.garmentsProd = bdSummary;
+    result.notes.seaTransit = {};
+    result.remarks.push(`China: ${buildHolidaySummaryText(cnSummary)}`);
+    result.remarks.push(`BD: ${buildHolidaySummaryText(bdSummary)}`);
+    return result;
+  }
+}
+
+// -------------------- Seasons UI --------------------
+function renderSeasonInputs(){
+  const wrap=document.getElementById('seasonInputs');wrap.innerHTML='';
+  Object.keys(seasons).forEach(k=>{
+    const row=document.createElement('div');row.className='row';row.style.marginBottom='6px';
+    const lbl=document.createElement('label');lbl.textContent=k;lbl.style.width='110px';lbl.className='small';
+    const inp=document.createElement('input');inp.type='date';inp.value=seasons[k];inp.id='season-'+k;
+    row.appendChild(lbl);row.appendChild(inp);wrap.appendChild(row);
+  });
+}
+
+function buildSeasonsOverview(){
+  const tbody=document.querySelector('#seasonsTable tbody');tbody.innerHTML='';
+  Object.keys(seasons).forEach(key=>{
+    const cddISO=seasons[key];
+    const log=computeScenario(cddISO,'backward');
+    const s=log.stages;
+    const remarksSummary=[
+      buildHolidaySummaryText(log.notes.fabricProduction),
+      buildHolidaySummaryText(log.notes.garmentsProd)
+    ].filter(x=>x && x!=='-').join(' | ');
+    const tr=document.createElement('tr');
+    tr.innerHTML=`
+      <td>${key}</td>
+      <td>${formatForUser(cddISO)}</td>
+      <td>${formatForUser(s.etaUSA)}</td>
+      <td>${formatForUser(s.garmentsETD)}</td>
+      <td>${formatForUser(s.fabricInhouse)}</td>
+      <td>${formatForUser(s.fabricETD)}</td>
+      <td>${formatForUser(s.orderDue)}</td>
+      <td>${remarksSummary || '-'}</td>`;
+    tbody.appendChild(tr);
+  });
+}
+
+// -------------------- Comparison UI --------------------
+function createDetailCard(title,log){
+  const card=document.createElement('div');card.className='card';card.style.flex='1';
+  const header=document.createElement('div');header.innerHTML=`<strong>${title}</strong>`;card.appendChild(header);
+  if(!log){
+    const p=document.createElement('div');p.className='small muted';p.textContent='No data';card.appendChild(p);
+    return card;
+  }
+  const t=document.createElement('table');
+  t.innerHTML='<thead><tr><th>Stage</th><th>Date</th><th>Holiday Impact</th></tr></thead>';
+  const tbody=document.createElement('tbody');
+  const stages=[
+    ['Order Due',log.stages.orderDue,log.notes.fabricProduction],
+    ['Fabric ETD',log.stages.fabricETD,log.notes.fabricProduction],
+    ['Fabric In-house',log.stages.fabricInhouse,log.notes.seaTransit],
+    ['Garments ETD (Ex-BD)',log.stages.garmentsETD,log.notes.garmentsProd],
+    ['ETA USA',log.stages.etaUSA,null],
+    ['CDD',log.stages.cdd,null]
+  ];
+  stages.forEach(r=>{
+    const tr=document.createElement('tr');
+    const td0=document.createElement('td');td0.innerText=r[0];
+    const td1=document.createElement('td');td1.innerText=formatForUser(r[1]);
+    const td2=document.createElement('td');const summ=r[2]?buildHolidaySummaryText(r[2]):'-';td2.innerText=summ;
+    td2.className=(summ && summ!=='-')?'holiday':'normal';
+    tr.appendChild(td0);tr.appendChild(td1);tr.appendChild(td2);tbody.appendChild(tr);
+  });
+  t.appendChild(tbody);card.appendChild(t);
+  if(log.remarks && log.remarks.length){
+    const r=document.createElement('div');r.className='remarks';r.textContent='Notes: '+log.remarks.join(' | ');card.appendChild(r);
+  }
+  return card;
+}
+
+function renderComparison(Alog,Blog){
+  if(Alog){
+    document.getElementById('A_order').textContent=formatForUser(Alog.stages.orderDue);
+    document.getElementById('A_fabricETD').textContent=formatForUser(Alog.stages.fabricETD);
+    document.getElementById('A_inhouse').textContent=formatForUser(Alog.stages.fabricInhouse);
+    document.getElementById('A_garmentsETD').textContent=formatForUser(Alog.stages.garmentsETD);
+    document.getElementById('A_eta').textContent=formatForUser(Alog.stages.etaUSA);
+    document.getElementById('A_cdd').textContent=formatForUser(Alog.stages.cdd);
+  }else{
+    ['A_order','A_fabricETD','A_inhouse','A_garmentsETD','A_eta','A_cdd'].forEach(id=>document.getElementById(id).textContent='-');
+  }
+  if(Blog){
+    document.getElementById('B_order').textContent=formatForUser(Blog.stages.orderDue);
+    document.getElementById('B_fabricETD').textContent=formatForUser(Blog.stages.fabricETD);
+    document.getElementById('B_inhouse').textContent=formatForUser(Blog.stages.fabricInhouse);
+    document.getElementById('B_garmentsETD').textContent=formatForUser(Blog.stages.garmentsETD);
+    document.getElementById('B_eta').textContent=formatForUser(Blog.stages.etaUSA);
+    document.getElementById('B_cdd').textContent=formatForUser(Blog.stages.cdd);
+  }else{
+    ['B_order','B_fabricETD','B_inhouse','B_garmentsETD','B_eta','B_cdd'].forEach(id=>document.getElementById(id).textContent='-');
+  }
+
+  const detail=document.getElementById('detailedArea');detail.innerHTML='';
+  const wrap=document.createElement('div');wrap.className='side-by-side';wrap.style.gap='8px';
+  wrap.appendChild(createDetailCard('Scenario A',Alog));
+  wrap.appendChild(createDetailCard('Scenario B',Blog));
+  detail.appendChild(wrap);
+}
+
+// -------------------- Storage --------------------
+function saveAll(){
+  localStorage.setItem('lt_holidayRanges',JSON.stringify(holidayRanges));
+  localStorage.setItem('lt_seasons',JSON.stringify(seasons));
+  localStorage.setItem('lt_dateFormat',dateFormatSel.value);
+}
+
+function loadAll(){
+  const r = JSON.parse(localStorage.getItem('lt_holidayRanges') || 'null');
+  const s = JSON.parse(localStorage.getItem('lt_seasons') || 'null');
+  const df = localStorage.getItem('lt_dateFormat');
+
+  // Holidays
+  if (r && Array.isArray(r) && r.length > 0) {
+    holidayRanges = r;
+  } else {
+    // if nothing saved, load defaults
+    loadDefaultRanges();
+  }
+
+  // Seasons
+  if (s && typeof s === 'object' && Object.keys(s).length > 0) {
+    seasons = s;
+  } else {
+    // if nothing saved, use default 2026 seasons
+    seasons = {
+      "SPRING-Q1":"2026-01-05","SPRING-Q2":"2026-02-05","SPRING-Q3":"2026-03-05",
+      "SUMMER-Q1":"2026-04-05","SUMMER-Q2":"2026-05-05","SUMMER-Q3":"2026-06-05",
+      "FALL-Q1":"2026-07-05","FALL-Q2":"2026-08-05","FALL-Q3":"2026-09-05",
+      "HOLIDAY-Q1":"2026-10-05","HOLIDAY-Q2":"2026-11-05"
+    };
+  }
+
+  // Date format
+  if (df) {
+    dateFormatSel.value = df;
+  } else {
+    dateFormatSel.value = 'MM/DD/YYYY';
+  }
+
+  // Build holiday dates from ranges
+  rebuildHolidaysFromRanges();
+}
+
+// -------------------- Event bindings --------------------
+document.getElementById('addRangeBtn').addEventListener('click',()=>{
+  const name=document.getElementById('holidayName').value.trim();
+  const zone=document.getElementById('holidayCountry').value;
+  const from=document.getElementById('holidayFrom').value;
+  const to=document.getElementById('holidayTo').value;
+  if(!name || !from || !to){alert('Please fill Holiday name, from and to.');return;}
+  const existingIndex = holidayRanges.findIndex(r=>r.name===name && r.zone===zone);
+  const obj={name,zone,from,to};
+  if(existingIndex>=0) holidayRanges[existingIndex]=obj;
+  else holidayRanges.push(obj);
+  rebuildHolidaysFromRanges();
+  saveAll();
+  renderHolidayRanges();
+  renderHolidayDates();
+  buildSeasonsOverview();
+  document.getElementById('holidayName').value='';
+});
+
+document.getElementById('loadDefaultsBtn').addEventListener('click',()=>{
+  if(confirm('Load default 2026 seasons & holidays? This will overwrite current settings.')){
+    loadDefaultRanges();
+    rebuildHolidaysFromRanges();
+    seasons = {
+      "SPRING-Q1":"2026-01-05","SPRING-Q2":"2026-02-05","SPRING-Q3":"2026-03-05",
+      "SUMMER-Q1":"2026-04-05","SUMMER-Q2":"2026-05-05","SUMMER-Q3":"2026-06-05",
+      "FALL-Q1":"2026-07-05","FALL-Q2":"2026-08-05","FALL-Q3":"2026-09-05",
+      "HOLIDAY-Q1":"2026-10-05","HOLIDAY-Q2":"2026-11-05"
+    };
+    renderSeasonInputs();
+    saveAll();
+    renderHolidayRanges();
+    renderHolidayDates();
+    buildSeasonsOverview();
+  }
+});
+document.getElementById('reloadDefaultsBtn').addEventListener('click',()=>document.getElementById('loadDefaultsBtn').click());
+
+document.getElementById('saveSeasons').addEventListener('click',()=>{
+  Object.keys(seasons).forEach(k=>{
+    const v=document.getElementById('season-'+k).value;
+    if(v) seasons[k]=v;
+  });
+  saveAll();
+  buildSeasonsOverview();
+  alert('Seasons saved');
+});
+
+document.getElementById('refreshSeasons').addEventListener('click',buildSeasonsOverview);
+document.getElementById('clearBtn').addEventListener('click',()=>{document.getElementById('detailedArea').innerHTML='';});
+
+document.getElementById('compareBtn').addEventListener('click',()=>{
+  const aDate=document.getElementById('scenarioAdate').value;
+  const aType=document.getElementById('scenarioAtype').value;
+  const bDate=document.getElementById('scenarioBdate').value;
+  const bType=document.getElementById('scenarioBtype').value;
+  const A=aDate?computeScenario(aDate,aType):null;
+  const B=bDate?computeScenario(bDate,bType):null;
+  renderComparison(A,B);
+});
+
+dateFormatSel.addEventListener('change',()=>{
+  saveAll();
+  buildSeasonsOverview();
+  renderHolidayDates();
+});
+
+// -------------------- Init --------------------
+loadAll();
+renderSeasonInputs();
+renderHolidayRanges();
+renderHolidayDates();
+buildSeasonsOverview();
+</script>
+</body>
+</html>
